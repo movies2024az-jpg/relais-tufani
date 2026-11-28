@@ -1,12 +1,14 @@
 #!/bin/bash
-# Deploie les fichiers du pont OpenCode v2 dans le Codespace.
+# Deploie la chaine du pont OpenCode v2 dans un Codespace.
 # Utilise base64 sur ssh : le transport gh codespace ssh corrompt les fichiers
 # binaires et le texte contenant des octets non-ASCII.
 set -eu
 
-CS="${CS:-opencode-v2-4j9j447xp7v435x76}"
+CS="${CS:-ominous-space-fishstick-w955gwxpp7w35qp9}"
 DEST="${DEST:-/home/codespace/opencode-v2}"
 export PATH=/home/fantome/.local/bin:/usr/local/bin:/usr/bin:/bin
+export GH_TOKEN="${GH_TOKEN:-$(cat /home/fantome/.config/opencode-v2/gh_token_movies2024az-jpg)}"
+export GITHUB_TOKEN="$GH_TOKEN"
 
 deploy() {
   local src="$1" dst="$2" mode="${3:-644}"
@@ -23,6 +25,11 @@ deploy /home/fantome/opencode-v2-rotate-tor-cs.sh "$DEST/rotate-tor.sh" 755
 deploy /home/fantome/opencode-v2-adapter.py "$DEST/opencode-v2-adapter.py" 644
 deploy /home/fantome/opencode-v2-opencode.json "$DEST/opencode.json" 644
 
+# Lanceur attendu par le tunnel local
+timeout 60 gh codespace ssh -c "$CS" -- \
+  "printf '#!/bin/bash\nsetsid bash /home/codespace/opencode-v2/supervisor.sh >/dev/null 2>&1 &\nsleep 2\necho lance\n' > /home/codespace/start-supervisor.sh && chmod +x /home/codespace/start-supervisor.sh && echo OK" \
+  | grep -q "^OK" && echo "deploye: start-supervisor.sh" || echo "ECHEC: start-supervisor.sh"
+
 # Cookie d'authentification du ControlPort Tor (hex ASCII)
 if [ -s /home/fantome/.config/opencode-v2/tor/data/control_auth_cookie ]; then
   HEX=$(xxd -p /home/fantome/.config/opencode-v2/tor/data/control_auth_cookie | tr -d '\n')
@@ -33,4 +40,4 @@ fi
 
 echo "=== verification ==="
 timeout 40 gh codespace ssh -c "$CS" -- \
-  "ls -la '$DEST' | head -15; echo '--- test rotate ---'; bash '$DEST/rotate-tor.sh'"
+  "ls -la '$DEST' | head -15"

@@ -38,11 +38,12 @@ REMOTE_PORT = int(os.environ.get("REMOTE_PORT", "8771"))
 TUNNEL_HOST = os.environ.get("TUNNEL_HOST", "127.0.0.1")
 TUNNEL_PORT = int(os.environ.get("TUNNEL_PORT", "8772"))
 IDLE_STOP_MINUTES = int(os.environ.get("IDLE_STOP_MINUTES", "10"))
-WAKE_TIMEOUT = int(os.environ.get("WAKE_TIMEOUT", "240"))
+WAKE_TIMEOUT = int(os.environ.get("WAKE_TIMEOUT", "420"))
 STATE_DIR = os.environ.get("STATE_DIR", "/home/fantome/.config/opencode-v2")
 ACTIVITY_FILE = os.path.join(STATE_DIR, "last_activity")
 WAKE_FILE = os.path.join(STATE_DIR, "wake")
 TUNNEL_LOG_FILE = os.environ.get("TUNNEL_LOG_FILE", "/tmp/opencode-v2-tunnel.log")
+BLOCKED_FILE = os.path.join(STATE_DIR, "blocked")
 LOG_FILE = os.environ.get("LOG_FILE", "/tmp/opencode-v2-proxy.log")
 
 os.makedirs(STATE_DIR, exist_ok=True)
@@ -79,6 +80,13 @@ def wake_tunnel():
     Le fichier "wake" est le canal entre le proxy (qui ecoute en permanence)
     et le service tunnel (qui, lui, dort pour economiser le quota GitHub).
     """
+    # Un blocage anterior ne concerne que la tentative precedente : on
+    # l'efface pour que le proxy ne bloque pas une requete qui porte sur un
+    # codespace de nouveau demarrable.
+    try:
+        os.remove(BLOCKED_FILE)
+    except Exception:
+        pass
     try:
         with open(WAKE_FILE, "w") as fh:
             fh.write(str(time.time()))
@@ -125,19 +133,20 @@ def wait_for_tunnel(deadline):
 
 
 def tunnel_blocked_reason():
-    """Detecte un blocage du service tunnel (Codespace non demarrable)."""
+    """Detecte un blocage du service tunnel (Codespace non demarrable).
+
+    On lit un fichier d'etat ecrit par le service tunnel (etat/blocked) et
+    NON l'historique du log : le log contient les messages des ANCIENS
+    codespaces (402 sur l'ancien compte) et ferait bloquer a tort un
+    codespace parfaitement sain.
+    """
     try:
-        with open(TUNNEL_LOG_FILE) as fh:
-            lines = fh.readlines()
+        with open(BLOCKED_FILE) as fh:
+            reason = fh.read().strip()
+        if reason:
+            return reason
     except Exception:
-        return None
-    for line in reversed(lines[-40:]):
-        if "billing issue" in line or "HTTP 402" in line:
-            return "GitHub refuse de demarrer le Codespace (quota/billing epuise)"
-        if "codespace toujours indisponible" in line:
-            return "le Codespace ne demarre pas"
-        if "codespace pret" in line or "tunnel monte" in line:
-            return None
+        pass
     return None
 
 
@@ -162,13 +171,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not wait_for_tunnel(deadline):
                 reason = tunnel_blocked_reason()
                 if reason:
-                    self._error(
-                        503,
-                        "Pont OpenCode indisponible : %s. Le quota GitHub Codespaces "
-                        "est epuise (HTTP 402). Il se reinitialise au 1er du mois, ou "
-                        "ajoute une carte de paiement sur le compte GitHub pour "
-                        "continuer au-dela du quota gratuit." % reason,
-                    )
+                    if "402" in reason or "quota" in reason.lower():
+                        self._error(
+                            503,
+                            "Pont OpenCode indisponible : %s. Pour continuer : ajouter une "
+                            "carte de paiement sur le compte GitHub, ou attendre le reset "
+                            "mensuel du quota Codespaces." % reason,
+                        )
+                    else:
+                        self._error(
+                            503,
+                            "Pont OpenCode indisponible : %s. Reessaie dans un instant." % reason,
+                        )
                 else:
                     self._error(504, "Le pont OpenCode n'a pas demarre dans le delai (%ss). "
                                     "Le Codespace est peut-etre bloque par GitHub (quota/billing)." % WAKE_TIMEOUT)

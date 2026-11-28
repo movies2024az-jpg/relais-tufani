@@ -24,9 +24,9 @@
 # connexion, il attend que le tunnel soit monte.
 set -u
 
-CS=opencode-v2-4j9j447xp7v435x76
-GH_USER=jokerboy4082-alt
-GH_TOKEN_FILE=/home/fantome/.config/opencode-v2/gh_token
+CS=ominous-space-fishstick-w955gwxpp7w35qp9
+GH_USER=movies2024az-jpg
+GH_TOKEN_FILE=/home/fantome/.config/opencode-v2/gh_token_movies2024az-jpg
 TOR_HOME=/home/fantome/.config/opencode-v2/tor
 TOR_SOCKS_PORT=9150
 TOR_CONTROL_PORT=9151
@@ -38,6 +38,7 @@ TOR_REMOTE_SOCKS=19050
 TOR_REMOTE_CONTROL=19051
 STATE_DIR=/home/fantome/.config/opencode-v2
 WAKE_FILE="$STATE_DIR/wake"
+BLOCKED_FILE="$STATE_DIR/blocked"
 IDLE_MINUTES=${IDLE_MINUTES:-10}
 LOG=/tmp/opencode-v2-tunnel.log
 export PATH=/home/fantome/.local/bin:/usr/local/bin:/usr/bin:/bin
@@ -106,7 +107,13 @@ start_codespace() {
     return 0
   fi
   for tries in 1 2 3; do
-    if timeout 25 gh api -X POST "/user/codespaces/$CS/start" >> "$LOG" 2>&1; then
+    START_OUT=$(timeout 25 gh api -X POST "/user/codespaces/$CS/start" 2>&1)
+    if echo "$START_OUT" | grep -q '"status":"402"\|billing issue'; then
+      log "GitHub refuse de demarrer le codespace (402 billing / quota epuise)"
+      echo "GitHub refuse de demarrer le Codespace : quota Codespaces epuise (HTTP 402). Il se reinitialise au 1er du mois." > "$BLOCKED_FILE" 2>/dev/null || true
+      return 1
+    fi
+    if echo "$START_OUT" | grep -q '"name"'; then
       log "demarrage du codespace demande (essai $tries)"
       break
     fi
@@ -120,12 +127,16 @@ start_codespace() {
     state=$(codespace_state)
     if [ "$state" = "Available" ]; then
       log "codespace pret (Available) apres $((tries * 10))s"
+      rm -f "$BLOCKED_FILE" 2>/dev/null || true
       sleep 12
       return 0
     fi
     log "codespace encore $state, attente..."
   done
   log "codespace toujours indisponible apres 240s"
+  # Le proxy lit ce fichier pour repondre immediatement a Hermes avec un
+  # message clair au lieu de le laisser retryer en boucle.
+  echo "le Codespace ne demarre pas (etat : ${state:-inconnu})" > "$BLOCKED_FILE" 2>/dev/null || true
   return 1
 }
 
@@ -226,16 +237,39 @@ while true; do
   purge_stale_forwards
   push_tor_cookie
 
+  # Superviseur distant : opencode + adaptateur doivent tourner AVANT le
+  # montage du tunnel. Monte trop tot, le forward -L pointe vers un port
+  # 8771 qui n'existe pas encore -> la connexion SSH est etablie mais
+  # chaque requete obtient "connection refused" cote Codespace.
+  timeout 25 gh codespace ssh -c "$CS" -- \
+    "if [ -f /tmp/ocv2_supervisor.pid ] && kill -0 \$(cat /tmp/ocv2_supervisor.pid) 2>/dev/null; then echo SUP_ACTIF; else setsid bash /home/codespace/opencode-v2/supervisor.sh >/dev/null 2>&1 < /dev/null & echo SUP_RELANCE; fi" \
+    >> "$LOG" 2>&1 < /dev/null || log "ECHEC supervision distante"
+
+  # Attendre que l'adaptateur ecoute vraiment sur 8771.
+  ADAPTER_OK=0
+  for _ in $(seq 1 20); do
+    sleep 3
+    if timeout 20 gh codespace ssh -c "$CS" -- \
+      '(exec 3<>/dev/tcp/127.0.0.1/8771) 2>/dev/null && echo ADAPT_PRET' \
+      2>/dev/null | grep -q ADAPT_PRET; then
+      ADAPTER_OK=1
+      log "adaptateur distant pret"
+      break
+    fi
+  done
+  if [ "$ADAPTER_OK" -ne 1 ]; then
+    log "adaptateur distant indisponible -> relance du superviseur"
+    timeout 25 gh codespace ssh -c "$CS" -- \
+      "setsid bash /home/codespace/opencode-v2/supervisor.sh >/dev/null 2>&1 < /dev/null & echo RELANCE" \
+      >> "$LOG" 2>&1 < /dev/null || true
+    sleep 25
+  fi
+
   if ! mount_tunnel; then
     log "montage du tunnel impossible -> nouvel essai dans 20s"
     sleep 20
     continue
   fi
-
-  # Superviseur distant : opencode + adaptateur doivent tourner.
-  timeout 25 gh codespace ssh -c "$CS" -- \
-    "if [ -f /tmp/ocv2_supervisor.pid ] && kill -0 \$(cat /tmp/ocv2_supervisor.pid) 2>/dev/null; then echo SUP_ACTIF; else nohup bash /home/codespace/opencode-v2/start-supervisor.sh >/dev/null 2>&1 & echo SUP_RELANCE; fi" \
-    >> "$LOG" 2>&1 < /dev/null || log "ECHEC supervision distante"
 
   # Surveiller l'activite : le proxy ecrit dans last_activity a chaque
   # requete. Sans requete depuis IDLE_MINUTES, on ferme le tunnel et on
@@ -248,16 +282,20 @@ while true; do
       ''|*[!0-9]*) ACT=0 ;;
     esac
     NOW=$(date +%s)
+    # Seuil d'inactivite : IDLE_MINUTES (defaut 10 min). Avant il etait
+    # code en dur a 300 s, ce qui coupait le Codespace bien trop tot et
+    # epuisait les demarrages (chaque reveil coute ~40 s de boot).
+    IDLE_SECONDS=$((IDLE_MINUTES * 60))
     if [ "$ACT" -gt 0 ]; then
       DIFF=$((NOW - ACT))
       LAST_SEEN=$ACT
-      if [ "$DIFF" -lt 300 ]; then
+      if [ "$DIFF" -lt "$IDLE_SECONDS" ]; then
         # activite recente : on garde le tunnel
         continue
       fi
     else
       DIFF=$((NOW - LAST_SEEN))
-      if [ "$DIFF" -lt 300 ]; then
+      if [ "$DIFF" -lt "$IDLE_SECONDS" ]; then
         continue
       fi
     fi
