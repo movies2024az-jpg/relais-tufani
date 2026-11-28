@@ -46,6 +46,9 @@ BLOCKED_FILE="$STATE_DIR/blocked"
 # reveil inutile, assez court pour ne pas laisser tourner un Codespace
 # inutilise. Chaque arret/redemarrage coute ~90 s de boot au reveil.
 IDLE_MINUTES=${IDLE_MINUTES:-10}
+# Tor est desactive par defaut (le quota opencode est indexe sur le compte,
+# pas sur l'IP de sortie). Mettre TOR_ENABLED=1 pour le reactiver.
+TOR_ENABLED=${TOR_ENABLED:-0}
 LOG=/tmp/opencode-v2-tunnel.log
 export PATH=/home/fantome/.local/bin:/usr/local/bin:/usr/bin:/bin
 export GH_TOKEN=""
@@ -71,6 +74,13 @@ load_gh_token() {
 }
 
 ensure_tor() {
+  # Tor est DESACTIVE par defaut : le quota free opencode est indexe sur le
+  # COMPTE (verifie : changer d'IP de sortie ne debloque pas le 429), donc
+  # Tor ne sert plus a rien et coute du temps de boot au reveil.
+  # Pour le reactiver : TOR_ENABLED=1 dans l'unite systemd.
+  if [ "$TOR_ENABLED" != "1" ]; then
+    return 0
+  fi
   # Tor est un service systemd separe : on ne le demarre JAMAIS en inline
   # (90 s de bootstrap + conflit de ports si deja lance).
   if ! ss -ltn 2>/dev/null | grep -q ":$TOR_SOCKS_PORT "; then
@@ -85,6 +95,9 @@ push_tor_cookie() {
   # Pousse le cookie d'auth du ControlPort Tor dans le Codespace (hex ASCII
   # via base64 : le transport "cat >" de gh codespace ssh corrompt le binaire).
   # EN ARRIERE-PLAN : en inline il bloquait la boucle de reconnexion.
+  if [ "$TOR_ENABLED" != "1" ]; then
+    return 0
+  fi
   if [ ! -s "$TOR_COOKIE" ]; then
     log "cookie ControlPort Tor absent ($TOR_COOKIE)"
     return 0
@@ -176,7 +189,13 @@ mount_tunnel() {
   # Deux tentatives : avec les forwards inverses Tor, puis SANS eux.
   # ExitOnForwardFailure=yes avorte toute la session si un forward distant
   # echoue : le pont (8772) ne doit jamais dependre de la rotation Tor.
+  # Si Tor est desactive (TOR_ENABLED != 1), on saute directement la
+  # premiere tentative : les forwards 19050/19051 sont inutiles et un port
+  # distant deja pris ferait echouer le montage.
   local attempt=1
+  if [ "$TOR_ENABLED" != "1" ]; then
+    attempt=2
+  fi
   while [ "$attempt" -le 2 ]; do
     local extra_args=()
     if [ "$attempt" -eq 1 ]; then
