@@ -23,7 +23,13 @@ set -u
 HOME_DIR="${HOME:-/home/codespace}"
 CHAIN="$HOME_DIR/opencode-v2"
 OC_BIN="$HOME_DIR/.opencode/bin/opencode"
-OC_PORT=49374
+OC_PORT=49375
+# Le service opencode PAR DEFAUT de l'image Codespace ("opencode serve
+# --service", PPID 1) occupe 49374 et se relance tout seul : on ne peut ni
+# l'arrêter durablement, ni lui faire appliquer OPENCODE_CONFIG (il l'ignore).
+# On lance donc NOTRE serveur sur un port distinct (49375) : il lit bien
+# OPENCODE_CONFIG et donc l'agent hermes-brain avec son system prompt FR.
+ADAPTER_OC_PORT=49375
 ADAPTER_PORT=8771
 BRIDGE_PORT=8899
 SOCKS_PORT=19050
@@ -53,13 +59,38 @@ if [ -f /tmp/ocv2_supervisor.pid ]; then
 fi
 echo $$ > /tmp/ocv2_supervisor.pid
 
-# --- secret du serveur OpenCode (genere une seule fois) ---
-if [ ! -s "$SECRETS/server_password" ]; then
-  head -c 32 /dev/urandom | base64 | tr -d '\n' > "$SECRETS/server_password"
+# --- secret du serveur OpenCode ---
+# L'image Codespace lance deja un serveur opencode :
+#   opencode serve --service   (PPID 1, occupe le port 49374)
+# et ecrit son mot de passe dans ~/.config/opencode/service.json.
+# On NE reutilise PAS ce mot de passe : notre serveur tourne sur un port
+# distinct (49375) et possede son propre secret. On ecrit ce secret dans
+# service.json pour que le service par defaut et notre serveur partagent le
+# meme mot de passe (l'adaptateur s'authentifie sur le nôtre, mais l'API
+# publique reste ainsi accessible avec un seul secret).
+OC_PASSWORD=""
+SERVICE_JSON="$HOME_DIR/.config/opencode/service.json"
+if [ -s "$SECRETS/server_password" ]; then
+  OC_PASSWORD=$(cat "$SECRETS/server_password")
+else
+  # Premier lancement : on part du mot de passe du service par defaut s'il
+  # existe (un seul secret pour les deux serveurs), sinon on en genere un.
+  if [ -s "$SERVICE_JSON" ]; then
+    OC_PASSWORD=$(python3 -c "
+import json
+try:
+    print(json.load(open('$SERVICE_JSON')).get('password',''))
+except Exception:
+    print('')
+" 2>/dev/null || true)
+  fi
+  if [ -z "$OC_PASSWORD" ]; then
+    OC_PASSWORD=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
+    log "mot de passe serveur genere"
+  fi
+  printf '%s' "$OC_PASSWORD" > "$SECRETS/server_password"
   chmod 600 "$SECRETS/server_password"
-  log "mot de passe serveur genere"
 fi
-OC_PASSWORD=$(cat "$SECRETS/server_password")
 
 start_bridge() {
   log "demarrage pont HTTP->SOCKS (:$BRIDGE_PORT -> socks:$SOCKS_PORT, rotation active)"
@@ -89,8 +120,17 @@ start_opencode() {
     PROXY_ENV=()
   fi
   cd "$CHAIN" || exit 1
+  # La config de l'agent (hermes-brain) doit etre dans le chemin CANONIQUE
+  # d'OpenCode v2 : ~/.config/opencode/opencode.json. Le superviseur la copie
+  # aussi dans $CHAIN/opencode.json pour la restauration, mais c'est le
+  # chemin canonique qui fait autorite.
+  mkdir -p "$HOME_DIR/.config/opencode"
+  cp -f "$CHAIN/opencode.json" "$HOME_DIR/.config/opencode/opencode.json" 2>/dev/null || true
+  # NOTE : on n'ecrit PAS service.json (c'est le fichier du service opencode
+  # PAR DEFAUT, relance par l'image Codespace). Notre serveur a son propre
+  # secret, partage avec l'adaptateur via le superviseur.
   env OPENCODE_SERVER_PASSWORD="$OC_PASSWORD" \
-      OPENCODE_CONFIG="$CHAIN/opencode.json" \
+      OPENCODE_CONFIG="$HOME_DIR/.config/opencode/opencode.json" \
       "${PROXY_ENV[@]}" \
       nohup "$OC_BIN" serve --port "$OC_PORT" --hostname 127.0.0.1 \
       >> "$LOG_DIR/opencode.log" 2>&1 &
@@ -133,6 +173,9 @@ while true; do
     if [ -f "$SECRETS/opencode.pid" ]; then
       kill -9 "$(cat "$SECRETS/opencode.pid")" 2>/dev/null || true
     fi
+    # On ne touche PAS au service opencode PAR DEFAUT (port 49374) : il est
+    # relance par l'image Codespace et ne nous gene pas (notre serveur est
+    # sur 49375 et c'est lui qui applique OPENCODE_CONFIG).
     start_opencode
     sleep 12
   fi

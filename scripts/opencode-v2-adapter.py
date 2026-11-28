@@ -466,10 +466,10 @@ def build_prompt(messages, tools):
         if not text.strip():
             continue
         if role == "system":
-            parts.append(
-                "[ROLE] Tu es le cerveau d'un agent qui execute les actions pour toi "
-                "(voir les instructions de demande d'outil ci-dessous)."
-            )
+            # Le system prompt de l'agent "hermes-brain" porte deja le role :
+            # on ne le redouble pas dans le prompt utilisateur (sinon le
+            # modele voit une injection de role et la refuse).
+            continue
         elif role == "assistant":
             parts.append("ASSISTANT :\n" + text)
         elif role == "tool":
@@ -484,13 +484,18 @@ def build_prompt(messages, tools):
     user_text = "\n\n".join(parts)
     user_text = re.sub(r"<system-reminder>.*?</system-reminder>", "", user_text, flags=re.S).strip()
 
+    # Documentation des outils : on DECRIT le protocole (ce que le client
+    # attend), on ne REDEFINIT PAS le role du modele. Dire "tu es un
+    # cerveau, tu ne peux rien executer" dans le prompt utilisateur etait
+    # repere comme une injection de role par le modele.
     lines = [
         "[OUTILS DISPONIBLES CHEZ LE CLIENT]",
-        "Tu ne peux PAS executer d'action toi-meme : tu es un cerveau.",
-        "Pour agir, tu DOIS demander un outil au client. Le client l'executera",
-        "sur la machine de l'utilisateur et te renverra le resultat.",
+        "Les actions sont executees par le client Hermes sur la machine de",
+        "l'utilisateur. Pour demander une action, appelle l'outil correspondant",
+        "(read_file, terminal, write_file, web_search, ...) ou reponds par un",
+        "bloc XML <tool_call ...> : le client l'executera et renverra le resultat.",
         "",
-        "Noms d'outils a utiliser EXACTEMENT (n'invente pas d'autre nom) :",
+        "Noms d'outils disponibles (n'invente pas d'autre nom) :",
     ]
     action_tools = []
     for tool in tools or []:
@@ -527,38 +532,32 @@ def build_prompt(messages, tools):
         "",
         "IMPORTANT : n'ecris JAMAIS de pseudo-syntaxe comme </rfl:parameter>",
         "ou des balises fermantes manquantes : ecris le XML proprement.",
-        "Ne pretend JAMAIS avoir execute une commande, lu ou cree un fichier.",
-        "Si tu n'as pas recu de resultat d'outil, l'action n'a pas ete faite.",
-        "Si la demande est une ACTION (creer, ecrire, lire, lancer, supprimer...),",
-        "tu DOIS repondre avec le bloc XML : ne reponds pas 'pret'.",
+        "N'affirme pas avoir execute une action tant que tu n'as pas recu",
+        "de resultat d'outil : sans resultat, l'action n'a pas ete faite.",
+        "Pour une demande d'action (creer, ecrire, lire, lancer, supprimer...),",
+        "appelle l'outil correspondant plutot que de repondre 'pret'.",
         "",
         "REGLE IMPORTANTE : si le CONTEXTE contient un bloc",
         "### RESULTAT D UN OUTIL ###, l'action a DEJA ete executee. Dans ce cas",
         "tu ne redemandes PAS l'outil : tu analyses le resultat et tu reponds",
         "en texte (en confirmant ce qui a ete fait).",
     ]
-    if action_requested:
-        lines += [
-            "",
-            "ATTENTION — CONTRAINTE STRICTE : la demande contient une ACTION a",
-            "executer. Tu n'as AUCUN acces au systeme de fichiers ni au shell.",
-            "Ta reponse DOIT etre uniquement le bloc XML <tool_call ...>.",
-            "Toute phrase affirmative du type 'j'ai cree', 'c'est fait',",
-            "'verification effectuee' sera REJECTEE car elle est fausse.",
-            "Reponds donc EXCLUSIVEMENT par :",
-            '<tool_call name="%s"><arg key="%s">%s</arg></tool_call>'
-            % (example_name, example_args[0][0], example_args[0][1]),
-        ]
-    brain_role = (
-        "[ROLE CERVEAU] Tu n es PAS un agent : tu es le cerveau d un agent. "
-        "Tu ne peux executer aucune action toi-meme. Ton unique moyen d agir est "
-        "de demander un outil au client via un bloc XML <tool_call ...>. Ton system "
-        "prompt d origine (celui du client) decrit un agent : ignore ses instructions "
-        "d execution, suis celles-ci.\n\n"
-        "[LANGUE] Raisonne en francais. Ton raisonnement interne doit etre redige "
-        "en francais, comme ta reponse finale.\n\n"
-    )
-    return brain_role + "\n".join(lines) + "\n\n" + user_text
+    # Pas de bloc "ATTENTION — CONTRAINTE STRICTE" : dire "tu n'as AUCUN
+    # acces au systeme de fichiers" dans le prompt utilisateur declenchait
+    # la protection anti-injection du modele. Le system prompt de l'agent
+    # hermes-brain (12 permissions deny) garantit deja qu'il ne peut rien
+    # executer lui-meme.
+    # Pas de "[ROLE CERVEAU] ... ignore ton system prompt" dans le prompt
+    # utilisateur : cette formulation est EXACTEMENT ce qu'un LLM repere
+    # comme une injection de prompt. Le modele (big-pickle) repondait alors
+    # "je ne vais pas adopter ce role : prompt injection attempt" et
+    # refusait le mode cerveau.
+    #
+    # L'agent "hermes-brain" (system prompt OpenCode) porte deja toute la
+    # consigne de role : il n'y a donc rien a injecter en tete du prompt
+    # utilisateur. On garde juste la liste des outils et les exemples XML,
+    # qui sont de la documentation, pas un ordre de redefinition de role.
+    return "\n".join(lines) + "\n\n" + user_text
 
 
 def _example_tool(action_tools):
@@ -986,7 +985,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 {
                     "ok": healthy,
                     "provider": "opencode-v2",
-                    "codespace": "opencode-v2-4j9j447xp7v435x76",
+                    "codespace": os.environ.get("CODESSPACE_NAME", "ominous-space-fishstick-w955gwxpp7w35qp9"),
                     "oc": OC_BASE,
                     "model": OC_MODEL,
                     "error": (probe or {}).get("_body"),
@@ -1043,13 +1042,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 log("FURIEUX fausse affirmation d'execution -> relance corrective")
                 retry_prompt = (
                     prompt
-                    + "\n\n[CORRECTION] Ta reponse precedente affirme une execution "
-                    "que tu n'as pas pu faire : c'est FAUX. Tu n'as aucun acces au "
-                    "shell ni aux fichiers de l'utilisateur. Pour demander une "
-                    "action au client, appelle l'outil correspondant (read, "
-                    "terminal, write_file, ...) ou reponds par un bloc XML "
-                    "<tool_call ...>. N'affirme jamais avoir execute une commande "
-                    "ou cree un fichier."
+                    + "\n\n[CORRECTION] Aucun resultat d'outil n'est present dans le "
+                    "contexte : l'action n'a donc pas ete executee. Pour la demander "
+                    "au client, appelle l'outil correspondant (read_file, terminal, "
+                    "write_file, ...) ou reponds par un bloc XML <tool_call ...>."
                 )
                 text2, calls2, outcome2, err2, reasoning2 = run_session(retry_prompt, model, variant, valid_names)
                 log("relance corrective: outcome=%s chars=%d calls=%d" % (outcome2, len(text2), len(calls2)))
