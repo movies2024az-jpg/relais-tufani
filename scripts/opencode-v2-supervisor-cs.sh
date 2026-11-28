@@ -11,7 +11,7 @@
 # est donc lie au reseau, mais Tor EST le reseau bloque.
 #
 # MODE TOR (optionnel, pour les quotas IP par reseau) :
-#   TOR_MODE=1 → le trafic passe par le pont HTTP->SOCKS (relais Tor du PC
+#   TOR_MODE=1 -> le trafic passe par le pont HTTP->SOCKS (relais Tor du PC
 #   via le tunnel SSH inverse -R 19050). Le pont force une rotation d'IP
 #   (SIGNAL NEWNYM) quand une connexion echoue.
 #   A n'utiliser que si les IP directes sont, elles aussi, a quota epuise.
@@ -26,7 +26,7 @@ OC_BIN="$HOME_DIR/.opencode/bin/opencode"
 OC_PORT=49375
 # Le service opencode PAR DEFAUT de l'image Codespace ("opencode serve
 # --service", PPID 1) occupe 49374 et se relance tout seul : on ne peut ni
-# l'arrêter durablement, ni lui faire appliquer OPENCODE_CONFIG (il l'ignore).
+# l'arreter durablement, ni lui faire appliquer OPENCODE_CONFIG (il l'ignore).
 # On lance donc NOTRE serveur sur un port distinct (49375) : il lit bien
 # OPENCODE_CONFIG et donc l'agent hermes-brain avec son system prompt FR.
 ADAPTER_OC_PORT=49375
@@ -66,7 +66,7 @@ echo $$ > /tmp/ocv2_supervisor.pid
 # On NE reutilise PAS ce mot de passe : notre serveur tourne sur un port
 # distinct (49375) et possede son propre secret. On ecrit ce secret dans
 # service.json pour que le service par defaut et notre serveur partagent le
-# meme mot de passe (l'adaptateur s'authentifie sur le nôtre, mais l'API
+# meme mot de passe (l'adaptateur s'authentifie sur le notre, mais l'API
 # publique reste ainsi accessible avec un seul secret).
 OC_PASSWORD=""
 SERVICE_JSON="$HOME_DIR/.config/opencode/service.json"
@@ -159,7 +159,7 @@ start_adapter() {
   disown 2>/dev/null
 }
 
-log "=== superviseur opencode-v2 demarre (pid $$) — TOR_MODE=$TOR_MODE ==="
+log "=== superviseur opencode-v2 demarre (pid $$) - TOR_MODE=$TOR_MODE ==="
 
 while true; do
   # Le pont Tor n'est demarre qu'en mode TOR.

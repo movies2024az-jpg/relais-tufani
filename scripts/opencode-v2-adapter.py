@@ -382,14 +382,14 @@ def convert_args(oc_name, inp):
 
 
 _ACTION_PATTERNS = (
-    r"\bcr[ée]e?\b",
-    r"\bcr[ée]er\b",
-    r"\b[ée]cris\b",
-    r"\b[ée]crire\b",
+    r"\bcr[ee]e?\b",
+    r"\bcr[ee]er\b",
+    r"\b[ee]cris\b",
+    r"\b[ee]crire\b",
     r"\blance?\b",
     r"\blancer\b",
-    r"\bex[ée]cute?\b",
-    r"\bex[ée]cuter\b",
+    r"\bex[ee]cute?\b",
+    r"\bex[ee]cuter\b",
     r"\bsupprime?\b",
     r"\bsupprimer\b",
     r"\binstalle?\b",
@@ -412,16 +412,16 @@ _ACTION_PATTERNS = (
 
 
 _FALSE_CLAIM_PATTERNS = (
-    r"j['’]ai\s+(?:cre[eé]|[ée]crit|ex[ée]cut[ée]|lanc[ée]|supprim[ée]|install[ée]|pu\s+(?:cr[ée]er|[ée]crire|ex[ée]cuter|lancer))",
-    r"c['’]est\s+(?:fait|cr[ée][ée]|termin[ée]|install[ée]|ex[ée]cut[ée]|supprim[ée]|fait)",
-    r"v[ée]rification\s+effectu[ée]e",
-    r"avec\s+succ[èe]s",
-    r"le\s+fichier\s+.*?\s+(?:a\s+)?[ée]t[ée]\s+cr[ée][ée]",
-    r"fichier\s+.*?\s+cr[ée][ée]",
-    r"ex[ée]cut[ée]\s+avec",
-    r"bien\s+(?:cr[ée][ée]|fait|lanc[ée]|install[ée])",
-    r"r[ée]ussi\s+(?:cr[ée]er|[ée]crire|ex[ée]cuter|lancer)",
-    r"op[ée]ration\s+effectu[ée]e",
+    r"j['']ai\s+(?:cre[ee]|[ee]crit|ex[ee]cut[ee]|lanc[ee]|supprim[ee]|install[ee]|pu\s+(?:cr[ee]er|[ee]crire|ex[ee]cuter|lancer))",
+    r"c['']est\s+(?:fait|cr[ee][ee]|termin[ee]|install[ee]|ex[ee]cut[ee]|supprim[ee]|fait)",
+    r"v[ee]rification\s+effectu[ee]e",
+    r"avec\s+succ[ee]s",
+    r"le\s+fichier\s+.*?\s+(?:a\s+)?[ee]t[ee]\s+cr[ee][ee]",
+    r"fichier\s+.*?\s+cr[ee][ee]",
+    r"ex[ee]cut[ee]\s+avec",
+    r"bien\s+(?:cr[ee][ee]|fait|lanc[ee]|install[ee])",
+    r"r[ee]ussi\s+(?:cr[ee]er|[ee]crire|ex[ee]cuter|lancer)",
+    r"op[ee]ration\s+effectu[ee]e",
 )
 
 
@@ -547,7 +547,7 @@ def build_prompt(messages, tools):
         "tu ne redemandes PAS l'outil : tu analyses le resultat et tu reponds",
         "en texte (en confirmant ce qui a ete fait).",
     ]
-    # Pas de bloc "ATTENTION — CONTRAINTE STRICTE" : dire "tu n'as AUCUN
+    # Pas de bloc "ATTENTION - CONTRAINTE STRICTE" : dire "tu n'as AUCUN
     # acces au systeme de fichiers" dans le prompt utilisateur declenchait
     # la protection anti-injection du modele. Le system prompt de l'agent
     # hermes-brain (12 permissions deny) garantit deja qu'il ne peut rien
@@ -843,7 +843,7 @@ def run_session(prompt, model, variant=None, valid_names=None, _rotation=0):
     )
     session_id = ((created or {}).get("data") or {}).get("id")
     if not session_id:
-        # Le quota peut tomber dès la création de session (429 renvoyé par
+        # Le quota peut tomber des la creation de session (429 renvoye par
         # l'API). Meme traitement : rotation Tor + retry.
         if (
             TOR_ROTATE_ON_QUOTA
@@ -857,7 +857,7 @@ def run_session(prompt, model, variant=None, valid_names=None, _rotation=0):
                 return run_session(prompt, model, variant, valid_names, _rotation + 1)
         return "", [], "session-failed", (created or {}), ""
 
-    # Le modele est deja pose a la creation ; on le reaffirme pour être sûr.
+    # Le modele est deja pose a la creation ; on le reaffirme pour etre sur.
     oc_request("POST", "/api/session/%s/model" % session_id, {"model": model_ref}, timeout=60)
 
     queued = oc_request("POST", "/api/session/%s/prompt" % session_id, {"text": prompt}, timeout=60)

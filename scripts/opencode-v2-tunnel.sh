@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tunnel SSH du pont OpenCode v2 — MODE A LA DEMANDE (économe en quota GitHub).
+# Tunnel SSH du pont OpenCode v2 - MODE A LA DEMANDE (econome en quota GitHub).
 #
 # PROBLEME
 # ---------
@@ -39,6 +39,12 @@ TOR_REMOTE_CONTROL=19051
 STATE_DIR=/home/fantome/.config/opencode-v2
 WAKE_FILE="$STATE_DIR/wake"
 BLOCKED_FILE="$STATE_DIR/blocked"
+# Duree d'inactivite avant arret du Codespace. Le quota GitHub Codespaces
+# compte le TEMPS DE COMPUTE (multiplicateur = nombre de coeurs), pas
+# l'usage reel : laisser le Codespace allume hors session brule du quota.
+# 10 min : compromis - assez long pour enchainer plusieurs requetes sans
+# reveil inutile, assez court pour ne pas laisser tourner un Codespace
+# inutilise. Chaque arret/redemarrage coute ~90 s de boot au reveil.
 IDLE_MINUTES=${IDLE_MINUTES:-10}
 LOG=/tmp/opencode-v2-tunnel.log
 export PATH=/home/fantome/.local/bin:/usr/local/bin:/usr/bin:/bin
