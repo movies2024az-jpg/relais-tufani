@@ -145,7 +145,7 @@ start_adapter() {
   OC_PORT="$OC_PORT" \
   OC_PASSWORD="$OC_PASSWORD" \
   OC_DIR="$CHAIN" \
-  OC_MODEL=opencode/big-pickle \
+  OC_MODEL=opencode/deepseek-v4.1-flash-free \
   OC_AGENT=hermes-brain \
   OC_TIMEOUT=300 \
   LISTEN_HOST=127.0.0.1 \
