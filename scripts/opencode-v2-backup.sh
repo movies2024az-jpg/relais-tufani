@@ -47,7 +47,11 @@ else
 fi
 
 # --- 3. cookie Tor (chiffre) ---
-[ -s "$STATE_DIR/tor/data/control_auth_cookie" ] && xxd -p "$STATE_DIR/tor/data/control_auth_cookie" | tr -d '\n' > "$BACKUP_DIR/tor_cookie.hex"
+# Tor est DESACTIVE (le quota opencode est indexe sur le compte, pas sur l'IP
+# de sortie) : on ne sauvegarde plus son cookie, c'est un secret inutile.
+if [ "${TOR_ENABLED:-0}" = "1" ] && [ -s "$STATE_DIR/tor/data/control_auth_cookie" ]; then
+  xxd -p "$STATE_DIR/tor/data/control_auth_cookie" | tr -d '\n' > "$BACKUP_DIR/tor_cookie.hex"
+fi
 
 # --- 4. chiffrement ---
 if command -v openssl >/dev/null 2>&1 && [ -s "$STATE_DIR/passphrase" ]; then
