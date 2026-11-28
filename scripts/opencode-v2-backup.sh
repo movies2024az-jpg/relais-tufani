@@ -74,7 +74,7 @@ done
 [ -s "$BACKUP_DIR/tor_cookie.hex.enc" ] && cp -f "$BACKUP_DIR/tor_cookie.hex.enc" "$WORK/state/tor_cookie.hex.enc"
 cd "$WORK"
 git add -A
-git -c user.email="fantome@localhost" -c user.name="fantome" commit -q -m "backup pont opencode-v2 ($(date +%F %H:%M))" 2>/dev/null || log "rien a committer"
+git -c user.email="fantome@localhost" -c user.name="fantome" commit -q -m "backup pont opencode-v2 $(date '+%F %H:%M')" 2>/dev/null || log "rien a committer"
 git remote remove origin 2>/dev/null || true
 git remote add origin "https://$GH_USER:$GH_TOKEN@github.com/$REPO.git"
 git push -q origin HEAD:main 2>&1 | tail -2
