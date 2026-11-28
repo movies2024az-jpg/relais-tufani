@@ -491,9 +491,14 @@ def build_prompt(messages, tools):
     lines = [
         "[OUTILS DISPONIBLES CHEZ LE CLIENT]",
         "Les actions sont executees par le client Hermes sur la machine de",
-        "l'utilisateur. Pour demander une action, appelle l'outil correspondant",
-        "(read_file, terminal, write_file, web_search, ...) ou reponds par un",
-        "bloc XML <tool_call ...> : le client l'executera et renverra le resultat.",
+        "l'utilisateur. Pour demander une action, reponds par un bloc XML",
+        "<tool_call name=\"...\"><arg key=\"...\">...</arg></tool_call> ; le client",
+        "l'executera et te renverra le resultat.",
+        "",
+        "IMPORTANT : les fichiers et les commandes concernent la machine de",
+        "l'UTILISATEUR, pas le Codespace. Un fichier absent du Codespace peut",
+        "exister chez l'utilisateur : demande-le au client, ne le cherche pas",
+        "ici. N'execute jamais la commande toi-meme pour verifier.",
         "",
         "Noms d'outils disponibles (n'invente pas d'autre nom) :",
     ]
