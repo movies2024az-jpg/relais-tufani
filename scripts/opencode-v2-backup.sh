@@ -33,18 +33,27 @@ done
 log "scripts copies (${SCRIPTS// /, })"
 
 # --- 2. etat OpenCode du codespace ---
+# MODE ANONYME : on NE sauvegarde PAS le credential opencode. Les modeles
+# free sont servis sans compte par le serveur opencode lui-meme ; un
+# credential dans le backup ferait rebasculer en mode workspace (quota
+# epuise) a la restauration.
 CS_STATE=$(timeout 25 env GH_TOKEN="$GH_TOKEN" GITHUB_TOKEN="$GH_TOKEN" gh api "/user/codespaces/$CS" --jq .state 2>/dev/null || echo unknown)
 log "etat du codespace: $CS_STATE"
 if [ "$CS_STATE" = "Available" ]; then
   timeout 60 env GH_TOKEN="$GH_TOKEN" GITHUB_TOKEN="$GH_TOKEN" gh codespace ssh -c "$CS" -- 'cat $HOME/.config/opencode/opencode.json' > "$BACKUP_DIR/opencode.json" 2>/dev/null && log "config opencode exportee" || log "ECHEC export config"
-  timeout 60 env GH_TOKEN="$GH_TOKEN" GITHUB_TOKEN="$GH_TOKEN" gh codespace ssh -c "$CS" -- 'export PATH=$HOME/.opencode/bin:$PATH; opencode auth export' > "$BACKUP_DIR/auth.json" 2>/dev/null && log "credential opencode exporte" || log "ECHEC export credential"
-else
-  if [ -s "$BACKUP_DIR/auth.json.enc" ] && [ -s "$STATE_DIR/passphrase" ] && command -v openssl >/dev/null 2>&1; then
-    openssl enc -d -aes-256-cbc -pbkdf2 -salt -in "$BACKUP_DIR/auth.json.enc" -out "$BACKUP_DIR/auth.json" -pass file:"$STATE_DIR/passphrase" 2>/dev/null \
-      && log "credential reutilise depuis le backup (codespace eteint)" || log "ECHEC dechiffrement"
-  fi
-  [ -s "$STATE_DIR/opencode.json" ] && cp -f "$STATE_DIR/opencode.json" "$BACKUP_DIR/opencode.json" && log "config opencode (copie locale)"
+  # On s'assure que le codespace reste en mode anonyme
+  timeout 60 env GH_TOKEN="$GH_TOKEN" GITHUB_TOKEN="$GH_TOKEN" gh codespace ssh -c "$CS" -- 'python3 -c "
+import sqlite3
+db=\"/home/codespace/.local/share/opencode/opencode.db\"
+c=sqlite3.connect(db)
+c.execute(\"delete from credential\")
+c.commit()
+print(\"credentials purges (mode anonyme)\")
+"' 2>/dev/null && log "credential opencode purge (mode ANONYME)" || log "ECHEC purge credential"
 fi
+# Pas d'export de auth.json : le mode anonyme ne doit pas etre casse par le
+# backup. On nettoie d eventuelle copie chiffree d avant.
+rm -f "$BACKUP_DIR/auth.json" "$BACKUP_DIR/auth.json.enc"
 
 # --- 3. cookie Tor (chiffre) ---
 # Tor est DESACTIVE (le quota opencode est indexe sur le compte, pas sur l'IP

@@ -70,6 +70,9 @@ echo $$ > /tmp/ocv2_supervisor.pid
 # publique reste ainsi accessible avec un seul secret).
 OC_PASSWORD=""
 SERVICE_JSON="$HOME_DIR/.config/opencode/service.json"
+# Base des credentials opencode (mode ANONYME = table vide). Variable globale :
+# la boucle du superviseur doit pouvoir la purger.
+AUTH_DB="$HOME_DIR/.local/share/opencode/opencode.db"
 if [ -s "$SECRETS/server_password" ]; then
   OC_PASSWORD=$(cat "$SECRETS/server_password")
 else
@@ -129,6 +132,31 @@ start_opencode() {
   # NOTE : on n'ecrit PAS service.json (c'est le fichier du service opencode
   # PAR DEFAUT, relance par l'image Codespace). Notre serveur a son propre
   # secret, partage avec l'adaptateur via le superviseur.
+  #
+  # MODE ANONYME (doc officielle opencode.ai) : "use the free models. No account
+  # needed." Les modeles free sont servis par le serveur opencode LUI-MEME, en
+  # anonyme. Des qu'un credential existe (auth login), le serveur bascule en
+  # mode workspace/pay-as-you-go : le quota free devient tres petit et
+  # chaque modele repond FreeUsageLimitError. On vide donc la table a chaque
+  # demarrage pour garantir le mode gratuit.
+  if [ -f "$AUTH_DB" ]; then
+    AUTH_N=$(python3 -c "
+import sqlite3
+try:
+    c = sqlite3.connect('$AUTH_DB')
+    print(list(c.execute('select count(*) from credential'))[0][0])
+except Exception:
+    print(0)
+" 2>/dev/null || echo 0)
+    if [ "${AUTH_N:-0}" -gt 0 ]; then
+      python3 -c "
+import sqlite3
+c = sqlite3.connect('$AUTH_DB')
+c.execute('delete from credential')
+c.commit()
+" 2>/dev/null && log "credentials opencode supprimes -> mode ANONYME (modeles free sans compte)"
+    fi
+  fi
   env OPENCODE_SERVER_PASSWORD="$OC_PASSWORD" \
       OPENCODE_CONFIG="$HOME_DIR/.config/opencode/opencode.json" \
       "${PROXY_ENV[@]}" \
@@ -162,6 +190,34 @@ start_adapter() {
 log "=== superviseur opencode-v2 demarre (pid $$) - TOR_MODE=$TOR_MODE ==="
 
 while true; do
+  # Mode ANONYME : si un credential opencode reapparait (auth login manuel,
+  # restore depuis le backup...), on le purge ET on redemarre le serveur.
+  # Un credential = mode workspace pay-as-you-go = quota free epuise.
+  if [ -f "$AUTH_DB" ]; then
+    AUTH_N=$(python3 -c "
+import sqlite3
+try:
+    c = sqlite3.connect('$AUTH_DB')
+    print(list(c.execute('select count(*) from credential'))[0][0])
+except Exception:
+    print(0)
+" 2>/dev/null || echo 0)
+    if [ "${AUTH_N:-0}" -gt 0 ]; then
+      log "credential opencode detecte -> purge + redemarrage en mode ANONYME"
+      python3 -c "
+import sqlite3
+c = sqlite3.connect('$AUTH_DB')
+c.execute('delete from credential')
+c.commit()
+" 2>/dev/null || true
+      if [ -f "$SECRETS/opencode.pid" ]; then
+        kill -9 "$(cat "$SECRETS/opencode.pid")" 2>/dev/null || true
+      fi
+      sleep 3
+      start_opencode
+      sleep 12
+    fi
+  fi
   # Le pont Tor n'est demarre qu'en mode TOR.
   if [ "$TOR_MODE" = "1" ] && ! tcp_ok "$BRIDGE_PORT"; then
     log "pont Tor KO -> relance"
