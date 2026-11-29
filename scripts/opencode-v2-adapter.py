@@ -35,13 +35,18 @@ OC_MODEL = os.environ.get("OC_MODEL", "opencode/beam-free")
 OC_AGENT = os.environ.get("OC_AGENT", "hermes-brain")
 OC_TIMEOUT = int(os.environ.get("OC_TIMEOUT", "300"))
 
-# Rotation d'IP Tor (quota free OpenCode indexe sur l'IP de sortie).
-# Le ControlPort de l'instance Tor dediee du PC est expose en 19051 cote
-# Codespace par le tunnel SSH inverse ; le cookie d'auth (hex) est pousse
-# par le tunnel local au demarrage.
+# Rotation d'IP Tor (optionnelle, DESACTIVEE par defaut : TOR_ROTATE_ON_QUOTA=0).
+#
+# FAIT (mesure du 2026-11-29) : le quota free OpenCode n'est PAS indexe sur
+# l'IP de sortie. Test sur 4 IP de sortie differentes (1 directe Codespace +
+# 3 circuits Tor NEUVS : 192.42.116.51 / 192.108.48.150 / 185.220.101.28)
+# -> FreeUsageLimitError identique partout. Ce qui EST par modele : le quota
+# (7 modeles OK / 3 satures / 1 retire le 2026-11-29).
+# La rotation reste cablee (utile si le comportement upstream change) mais
+# elle est desactivee : elle ne debloque rien et ralenti les requetes.
 TOR_CONTROL_PORT = int(os.environ.get("TOR_CONTROL_PORT", "19051"))
 TOR_COOKIE_FILE = os.environ.get("TOR_COOKIE_FILE", "/home/codespace/opencode-v2/tor_cookie.hex")
-TOR_ROTATE_ON_QUOTA = os.environ.get("TOR_ROTATE_ON_QUOTA", "1") == "1"
+TOR_ROTATE_ON_QUOTA = os.environ.get("TOR_ROTATE_ON_QUOTA", "0") == "1"
 QUOTA_MAX_ROTATIONS = int(os.environ.get("QUOTA_MAX_ROTATIONS", "2"))
 
 LISTEN_HOST = os.environ.get("LISTEN_HOST", "127.0.0.1")
