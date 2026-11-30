@@ -117,6 +117,11 @@ start_opencode() {
       https_proxy="http://127.0.0.1:$BRIDGE_PORT"
       ALL_PROXY="socks5h://127.0.0.1:$SOCKS_PORT"
       all_proxy="socks5h://127.0.0.1:$SOCKS_PORT"
+      # CRUCIAL : opencode se parle a lui-meme en local (adaptateur ->
+      # 127.0.0.1:49375). Sans NO_PROXY, la connexion locale part aussi
+      # dans le pont Tor et echoue en "SOCKS5 connect refused" -> 502.
+      NO_PROXY="127.0.0.1,localhost,::1"
+      no_proxy="127.0.0.1,localhost,::1"
     )
   else
     log "demarrage opencode service (IP DIRECTE du codespace)"

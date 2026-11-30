@@ -34,6 +34,11 @@ export http_proxy="$HTTP_PROXY"
 export https_proxy="$HTTPS_PROXY"
 export ALL_PROXY="socks5h://127.0.0.1:$SOCKS_PORT"
 export all_proxy="$ALL_PROXY"
+# CRUCIAL : opencode se parle a lui-meme en local (adaptateur ->
+# 127.0.0.1:49375). Sans NO_PROXY, la connexion locale part aussi dans le
+# pont Tor et echoue en "SOCKS5 connect refused" -> 502 sur toute requete.
+export NO_PROXY="127.0.0.1,localhost,::1"
+export no_proxy="$NO_PROXY"
 export TOR_MODE=1
 
 setsid bash "$DEST/supervisor.sh" > "$DEST/logs/supervisor.log" 2>&1 < /dev/null &
