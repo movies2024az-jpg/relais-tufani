@@ -123,6 +123,21 @@ start_opencode() {
     PROXY_ENV=()
   fi
   cd "$CHAIN" || exit 1
+  # GARDE-FOU : en TOR_MODE=1, opencode DOIT avoir le pont Tor disponible.
+  # Sans bridge, il sort en IP directe et le quota free opencode est epuise
+  # sur TOUS les modeles (mesure du 2026-11-30 : 10/10 en QUOTA en IP
+  # directe, 3/3 OK via Tor). On refuse donc de demarrer plutot que de
+  # laisser un serveur muet en 429.
+  if [ "$TOR_MODE" = "1" ] && ! tcp_ok "$BRIDGE_PORT"; then
+    log "REFUS de demarrer opencode : pont Tor ($BRIDGE_PORT) indisponible"
+    start_bridge
+    sleep 8
+    if ! tcp_ok "$BRIDGE_PORT"; then
+      log "pont Tor toujours indisponible -> opencode non demarre"
+      return 1
+    fi
+    log "pont Tor disponible -> demarrage opencode via Tor"
+  fi
   # La config de l'agent (hermes-brain) doit etre dans le chemin CANONIQUE
   # d'OpenCode v2 : ~/.config/opencode/opencode.json. Le superviseur la copie
   # aussi dans $CHAIN/opencode.json pour la restauration, mais c'est le
