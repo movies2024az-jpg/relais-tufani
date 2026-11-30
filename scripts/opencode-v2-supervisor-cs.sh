@@ -180,7 +180,7 @@ start_adapter() {
   LISTEN_PORT="$ADAPTER_PORT" \
   TOR_CONTROL_PORT=19051 \
   TOR_COOKIE_FILE="$CHAIN/tor_cookie.hex" \
-  TOR_ROTATE_ON_QUOTA=1 \
+  TOR_ROTATE_ON_QUOTA=0 \
   QUOTA_MAX_ROTATIONS=2 \
   setsid python3 "$CHAIN/opencode-v2-adapter.py" >> "$LOG_DIR/adapter.log" 2>&1 < /dev/null &
   echo $! > "$SECRETS/adapter.pid"
@@ -218,11 +218,13 @@ c.commit()
       sleep 12
     fi
   fi
-  # Le pont Tor n'est demarre qu'en mode TOR.
+  # Le pont Tor est demarre AVANT opencode : en TOR_MODE=1, le serveur
+  # opencode a besoin du proxy des son lancement (sinon il tente en IP
+  # directe et tombe en quota).
   if [ "$TOR_MODE" = "1" ] && ! tcp_ok "$BRIDGE_PORT"; then
     log "pont Tor KO -> relance"
     start_bridge
-    sleep 3
+    sleep 6
   fi
   if ! tcp_ok "$OC_PORT"; then
     log "opencode KO -> relance"

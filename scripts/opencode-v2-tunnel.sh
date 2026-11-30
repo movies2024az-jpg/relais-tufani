@@ -266,8 +266,13 @@ while true; do
   # montage du tunnel. Monte trop tot, le forward -L pointe vers un port
   # 8771 qui n'existe pas encore -> la connexion SSH est etablie mais
   # chaque requete obtient "connection refused" cote Codespace.
+  # Le serveur opencode DOIT sortir par Tor : en IP directe, le quota free
+  # opencode est epuise sur TOUS les modeles (mesure du 2026-11-29 : 10/10
+  # en QUOTA via IP directe, 3/3 OK via Tor). Le superviseur est donc lance
+  # avec TOR_MODE=1 + les variables de proxy.
+  TOR_ENV="HTTP_PROXY=http://127.0.0.1:8899 HTTPS_PROXY=http://127.0.0.1:8899 http_proxy=http://127.0.0.1:8899 https_proxy=http://127.0.0.1:8899 ALL_PROXY=socks5h://127.0.0.1:19050 all_proxy=socks5h://127.0.0.1:19050 TOR_MODE=1"
   timeout 25 gh codespace ssh -c "$CS" -- \
-    "if [ -f /tmp/ocv2_supervisor.pid ] && kill -0 \$(cat /tmp/ocv2_supervisor.pid) 2>/dev/null; then echo SUP_ACTIF; else setsid bash /home/codespace/opencode-v2/supervisor.sh >/dev/null 2>&1 < /dev/null & echo SUP_RELANCE; fi" \
+    "if [ -f /tmp/ocv2_supervisor.pid ] && kill -0 \$(cat /tmp/ocv2_supervisor.pid) 2>/dev/null; then echo SUP_ACTIF; else cd /home/codespace/opencode-v2 && $TOR_ENV setsid bash /home/codespace/opencode-v2/supervisor.sh >/dev/null 2>&1 < /dev/null & echo SUP_RELANCE; fi" \
     >> "$LOG" 2>&1 < /dev/null || log "ECHEC supervision distante"
 
   # Attendre que l'adaptateur ecoute vraiment sur 8771.
@@ -285,7 +290,7 @@ while true; do
   if [ "$ADAPTER_OK" -ne 1 ]; then
     log "adaptateur distant indisponible -> relance du superviseur"
     timeout 25 gh codespace ssh -c "$CS" -- \
-      "setsid bash /home/codespace/opencode-v2/supervisor.sh >/dev/null 2>&1 < /dev/null & echo RELANCE" \
+      "cd /home/codespace/opencode-v2 && $TOR_ENV setsid bash /home/codespace/opencode-v2/supervisor.sh >/dev/null 2>&1 < /dev/null & echo RELANCE" \
       >> "$LOG" 2>&1 < /dev/null || true
     sleep 25
   fi
