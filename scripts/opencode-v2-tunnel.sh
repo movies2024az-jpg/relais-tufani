@@ -106,10 +106,22 @@ push_tor_cookie() {
   hex=$(xxd -p "$TOR_COOKIE" | tr -d '\n')
   b64=$(printf '%s' "$hex" | base64 -w0)
   (
-    timeout 60 gh codespace ssh -c "$CS" -- \
-      "echo '$b64' | base64 -d | tr -d '\\n' > /home/codespace/opencode-v2/tor_cookie.hex && chmod 600 /home/codespace/opencode-v2/tor_cookie.hex" \
-      >> "$LOG" 2>&1 < /dev/null
-    log "cookie ControlPort Tor pousse vers le codespace"
+    # Verification : le cookie est perdu a chaque reconstruction du
+    # codespace (le /home est recree). On repousse jusqu'a ce que le
+    # fichier distant existe ET contienne le bon nombre de caracteres.
+    for _try in 1 2 3; do
+      timeout 60 gh codespace ssh -c "$CS" -- \
+        "mkdir -p /home/codespace/opencode-v2 && echo '$b64' | base64 -d | tr -d '\\n' > /home/codespace/opencode-v2/tor_cookie.hex && chmod 600 /home/codespace/opencode-v2/tor_cookie.hex && wc -c < /home/codespace/opencode-v2/tor_cookie.hex" \
+        >> "$LOG" 2>&1 < /dev/null
+      _sz=$(timeout 30 gh codespace ssh -c "$CS" -- \
+        "wc -c < /home/codespace/opencode-v2/tor_cookie.hex 2>/dev/null || echo 0" 2>/dev/null | tr -dc '0-9')
+      if [ "${_sz:-0}" -gt 10 ]; then
+        log "cookie ControlPort Tor pousse vers le codespace ($_sz octets)"
+        break
+      fi
+      log "cookie Tor non confirme (taille=${_sz:-0}) -> nouvelle tentative"
+      sleep 4
+    done
   ) &
   disown 2>/dev/null || true
 }
